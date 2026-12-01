@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whiteboard Machine QA</title>
+<meta name="description" content="A whiteboard for machine QA reports: monthly linac QA analysed with pylinac, graded against tolerance templates, and combined into an approved monthly PDF report.">
+<style>
+  :root { --navy: #172b4d; --purple: #5e72e4; --grey: #525f7f; --light: #f6f9fc; --line: #e3e8f0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: var(--grey); line-height: 1.55; }
+  a { color: var(--purple); }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  header { background: linear-gradient(135deg, #5e72e4, #825ee4); color: #fff; padding: 56px 0 120px; }
+  header h1 { margin: 0 0 8px; font-size: 2.4rem; }
+  header p { margin: 0 0 24px; font-size: 1.15rem; max-width: 760px; color: #e6e9ff; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; font-weight: 600; text-decoration: none; margin: 0 8px 8px 0; }
+  .btn-light { background: #fff; color: var(--purple); }
+  .btn-outline { border: 1px solid #fff; color: #fff; }
+  .video-card { margin-top: -90px; background: #fff; border-radius: 10px; box-shadow: 0 15px 35px rgba(50,50,93,.15), 0 5px 15px rgba(0,0,0,.08); padding: 12px; }
+  video { width: 100%; display: block; border-radius: 6px; background: var(--navy); }
+  .caption { text-align: center; font-size: .9rem; margin: 10px 0 2px; }
+  section { padding: 48px 0 8px; }
+  h2 { color: var(--navy); font-size: 1.6rem; margin: 0 0 16px; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .step { background: var(--light); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+  .step b { color: var(--navy); display: block; margin-bottom: 4px; }
+  .shot { display: grid; grid-template-columns: 1fr 1.6fr; gap: 28px; align-items: center; margin: 34px 0; }
+  .shot.flip { grid-template-columns: 1.6fr 1fr; }
+  .shot.flip .text { order: 2; }
+  .shot img { width: 100%; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.06); }
+  .shot h3 { color: var(--navy); margin: 0 0 8px; }
+  .reports { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+  .reports figure { margin: 0; text-align: center; font-size: .9rem; }
+  .reports img { width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  code { background: var(--light); padding: 2px 6px; border-radius: 4px; }
+  pre { background: var(--navy); color: #e6e9ff; padding: 16px; border-radius: 8px; overflow-x: auto; font-size: .9rem; }
+  footer { margin-top: 48px; padding: 24px 0; background: var(--light); border-top: 1px solid var(--line); font-size: .9rem; }
+  @media (max-width: 760px) { .shot, .shot.flip { grid-template-columns: 1fr; } .shot.flip .text { order: 0; } header h1 { font-size: 1.8rem; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Whiteboard Machine QA</h1>
+    <p>A whiteboard for machine QA reports: monthly linear accelerator QA images are analysed with pylinac,
+      graded against each machine's tolerance templates, and combined into one monthly PDF report that a
+      physicist finalizes and approves.</p>
+    <a class="btn btn-light" href="https://github.com/py2174/RSNA-Vibe-Coding-Hackathon-Whiteboard-Machine-QA">View the code on GitHub</a>
+    <a class="btn btn-outline" href="sample-image-qa-report.pdf">Sample Image QA report (PDF)</a>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="video-card">
+    <video controls preload="metadata" poster="demo-poster.png">
+      <source src="machine-qa-demo.mp4" type="video/mp4">
+      Your browser can't play this video. <a href="machine-qa-demo.mp4">Download it (MP4)</a>.
+    </video>
+    <p class="caption">1&frac12;-minute walkthrough, recorded from the running app (the image analysis wait is sped up).</p>
+  </div>
+
+  <section>
+    <h2>The monthly workflow</h2>
+    <div class="steps">
+      <div class="step"><b>1. Perform Image QA</b>One button reads the newest QA images in the machine's folders and runs all 14 tests.</div>
+      <div class="step"><b>2. Upload QA Files</b>Add Excel, PDF or image QA records done outside the image analysis.</div>
+      <div class="step"><b>3. Finalize QA Report</b>Choose and order the month's documents, add comments, and combine them into one PDF.</div>
+      <div class="step"><b>4. Review QA Reports</b>Approve the report; the approver and date are printed on its first page.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Screens</h2>
+
+    <div class="shot">
+      <div class="text">
+        <h3>Perform Image QA</h3>
+        <p>Field size, flatness and symmetry (6X, 10X, 15X); picket fence at four gantry angles; dose rate/gantry speed and
+          MLC speed (VMAT); MV and kV imaging (SNC phantoms); CBCT Head, Pelvis and Pelvis Large (CatPhan 604).
+          Each run is saved with a PDF report.</p>
+      </div>
+      <img src="images/01_image_qa.png" alt="Perform Image QA page" loading="lazy">
+    </div>
+
+    <div class="shot flip">
+      <div class="text">
+        <h3>Graded against tolerance templates</h3>
+        <p>Each machine has a template per test with baseline, &plusmn; Warn and &plusmn; Fail limits.
+          Within &plusmn; Warn is a Pass, up to &plusmn; Fail a Warning, beyond a Fail. CBCT HU checks use the clinic's
+          reference HU per insert.</p>
+      </div>
+      <img src="images/08_tolerance_editor.png" alt="Tolerance template editor" loading="lazy">
+    </div>
+
+    <div class="shot">
+      <div class="text">
+        <h3>Finalize the month</h3>
+        <p>The month's latest run and QA files are chosen for you; add documents from any month and drag them into order.
+          A pop-up asks for comments that go on the report's first page.</p>
+      </div>
+      <img src="images/04_finalize.png" alt="Finalize QA Report page" loading="lazy">
+    </div>
+
+    <div class="shot flip">
+      <div class="text">
+        <h3>Review and approve</h3>
+        <p>Finalized reports are listed with their status and approver. Approving needs the
+          <em>Can approve QA reports</em> permission.</p>
+      </div>
+      <img src="images/06_review.png" alt="Review QA Reports page" loading="lazy">
+    </div>
+  </section>
+
+  <section>
+    <h2>The reports</h2>
+    <div class="reports">
+      <figure><img src="images/20_run_summary.png" alt="Image QA summary page" loading="lazy">
+        <figcaption>Image QA run: summary page with every test's result</figcaption></figure>
+      <figure><img src="images/21_cbct_head.png" alt="CBCT analysis page" loading="lazy">
+        <figcaption>One of pylinac's analysis pages (CBCT, CatPhan 604)</figcaption></figure>
+      <figure><img src="finalized-first-page.png" alt="Finalized report first page" loading="lazy">
+        <figcaption>Finalized monthly report: results, comments, approver and date</figcaption></figure>
+    </div>
+    <p>Download a <a href="sample-image-qa-report.pdf">complete sample Image QA report (PDF)</a>.</p>
+  </section>
+
+  <section>
+    <h2>Run it yourself</h2>
+    <pre>py -3.13 -m venv env313
+.\env313\Scripts\python.exe -m pip install -r requirements.txt
+copy .env.example .env          # then set SECRET_KEY
+.\env313\Scripts\python.exe manage.py migrate
+.\env313\Scripts\python.exe manage.py createsuperuser
+.\env313\Scripts\python.exe manage.py runserver</pre>
+    <p>Then add sites, machines (with their image and CBCT folders) and QA types in the admin, and open
+      <code>/machine_qa.html</code>. See the <a href="https://github.com/py2174/RSNA-Vibe-Coding-Hackathon-Whiteboard-Machine-QA#readme">README</a> for details.</p>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    Built with Python 3.13, Django 5.2, <a href="https://github.com/jrkerns/pylinac">pylinac</a>, reportlab and pypdf.
+    Layout based on the Argon Dashboard Django template (MIT). RSNA Vibe Coding Hackathon.
+  </div>
+</footer>
+</body>
+</html>

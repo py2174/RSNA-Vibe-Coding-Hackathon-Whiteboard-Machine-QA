@@ -6,6 +6,12 @@ It analyses the QA images of each machine with [pylinac](https://github.com/jrke
 grades the results against per-machine tolerance templates, and combines the month's results into
 one PDF report that a physicist finalizes and approves.
 
+## Demo
+
+**[Demo page](https://py2174.github.io/RSNA-Vibe-Coding-Hackathon-Whiteboard-Machine-QA/)**: a 1½-minute walkthrough video, screenshots and a sample report.
+
+[![Watch the walkthrough](docs/demo-poster.png)](https://py2174.github.io/RSNA-Vibe-Coding-Hackathon-Whiteboard-Machine-QA/)
+
 ## Features
 
 - **Perform Image QA**: one button reads the newest QA images in the machine's folders and runs every test:
