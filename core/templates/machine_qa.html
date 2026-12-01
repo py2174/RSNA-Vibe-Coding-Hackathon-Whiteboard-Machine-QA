@@ -1,0 +1,1474 @@
+{% extends 'layouts/base.html' %}
+
+{% block title %} Machine QA {% endblock title %}
+
+{% block content %}
+
+    <style>
+      #recent-runs-body tr.qa-selected td, #fin-list-body tr.qa-selected td, #rev-list-body tr.qa-selected td { background-color: #dbe7ff; }
+      #recent-runs-body tr[data-run-id], #fin-list-body tr[data-doc-key], #rev-list-body tr[data-report-id] { cursor: pointer; }
+      #run-menu { display: none; position: fixed; z-index: 2000; min-width: 12rem; }
+      /* Review QA Reports: compact so all columns fit on the screen */
+      #rev-table { font-size: 0.8rem; }
+      #rev-table th, #rev-table td { padding: 0.45rem 0.5rem; vertical-align: middle; }
+      #rev-table thead th { font-size: 0.65rem; letter-spacing: 0; white-space: normal; }
+      #rev-table td:first-child, #rev-table th:first-child { padding-left: 1rem; }
+      #rev-table .badge { font-size: 0.65rem; padding: 0.3em 0.6em; }
+      #rev-table .rev-sub { display: block; color: #8898aa; font-size: 0.72rem; }
+      #fin-order-body tr[data-doc-key] { cursor: move; }
+      #fin-order-body tr.fin-dragging td { opacity: 0.4; }
+      #fin-order-body .fin-handle { color: #8898aa; padding-right: 0.3rem; }
+      #fin-order-body td.fin-pos { font-weight: 600; }
+      #fin-list-body tr.fin-in-month td { font-weight: 600; }
+      #fin-dialog { border: 0; border-radius: 0.4rem; padding: 0; width: min(40rem, 92vw);
+                    box-shadow: 0 15px 35px rgba(50,50,93,.2), 0 5px 15px rgba(0,0,0,.17); }
+      #fin-dialog::backdrop { background: rgba(23, 43, 77, 0.5); }
+      .qa-table td { white-space: normal; }
+      #tol-list-body tr[data-tol-id] { cursor: pointer; }
+      #tol-list-body tr.qa-selected td { background-color: #dbe7ff; }
+      .tol-table input[type=number], .tol-table input[type=text] { min-width: 5rem; }
+      .tol-table input.tol-warn { background-color: #ffff8d; }
+      .tol-table input.tol-fail { background-color: #ff8a80; }
+      .tol-table tr.tol-off input.tol-warn, .tol-table tr.tol-off input.tol-fail { background-color: #e9ecef; }
+    </style>
+
+    <!-- Header: tabs and the Site / Machine / QA type selection shared by all tabs -->
+    <div class="header bg-gradient-primary pb-8 pt-5 pt-md-8">
+      <div class="container-fluid">
+        <div class="header-body">
+          <div class="nav-wrapper">
+            <ul class="nav nav-pills nav-fill flex-column flex-md-row" id="qa-tabs" role="tablist">
+              <li class="nav-item">
+                <a class="nav-link mb-sm-3 mb-md-0 active" id="tab-image-tab" data-toggle="tab" href="#tab-image"
+                   role="tab" aria-controls="tab-image" aria-selected="true">Perform Image QA</a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link mb-sm-3 mb-md-0" id="tab-upload-tab" data-toggle="tab" href="#tab-upload"
+                   role="tab" aria-controls="tab-upload" aria-selected="false">Upload QA Files</a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link mb-sm-3 mb-md-0" id="tab-finalize-tab" data-toggle="tab" href="#tab-finalize"
+                   role="tab" aria-controls="tab-finalize" aria-selected="false">Finalize QA Report</a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link mb-sm-3 mb-md-0" id="tab-review-tab" data-toggle="tab" href="#tab-review"
+                   role="tab" aria-controls="tab-review" aria-selected="false">Review QA Reports</a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link mb-sm-3 mb-md-0" id="tab-tolerance-tab" data-toggle="tab" href="#tab-tolerance"
+                   role="tab" aria-controls="tab-tolerance" aria-selected="false">Tolerance Templates</a>
+              </li>
+            </ul>
+          </div>
+
+          {% csrf_token %}
+          <div class="row mt-3">
+            <div class="col-md-4 mb-3">
+              <select id="site" class="form-control" aria-label="Site">
+                <option value="">Select Site</option>
+                {% for s in sites %}
+                  <option value="{{ s.site_id }}">{{ s.site_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4 mb-3">
+              <select id="machine" class="form-control" aria-label="Machine" disabled>
+                <option value="">Select Machine</option>
+              </select>
+            </div>
+            <div class="col-md-4 mb-3">
+              <select id="qatype" class="form-control" aria-label="QA type" disabled>
+                <option value="">Select QA Type</option>
+              </select>
+            </div>
+          </div>
+          {% if not user.is_authenticated %}
+            <p class="text-white mb-0">Please <a class="text-white font-weight-bold" href="/login/">log in</a> to run, upload, finalize or review QA.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="container-fluid mt--7">
+      <div class="tab-content">
+
+        <!-- ============================================================ Perform Image QA -->
+        <div class="tab-pane fade show active" id="tab-image" role="tabpanel" aria-labelledby="tab-image-tab">
+          <div class="card shadow mb-4">
+            <div class="card-body">
+              <button id="run-qa" type="button" class="btn btn-success" disabled>Run QA</button>
+              <span id="run-status" class="ml-3"></span>
+            </div>
+          </div>
+
+          <!-- Results of the run just finished (filled in by the script below) -->
+          <div class="card shadow mb-4" id="run-results-card" style="display:none;">
+            <div class="card-header border-0">
+              <h3 class="mb-0" id="run-results-title">QA results</h3>
+              <a id="run-report-link" class="btn btn-sm btn-primary mt-2" target="_blank" style="display:none;">Download full report (PDF)</a>
+            </div>
+            <div class="table-responsive">
+              <table class="table align-items-center table-flush qa-table">
+                <thead class="thead-light">
+                  <tr><th>Test</th><th>Result</th><th>Details</th><th>Report</th></tr>
+                </thead>
+                <tbody id="run-results-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Recent QA runs -->
+          <div class="card shadow mb-4">
+            <div class="card-header border-0 d-flex align-items-center">
+              <h3 class="mb-0">Recent QA runs</h3>
+              {% if can_delete_runs %}
+                <button id="delete-runs" type="button" class="btn btn-sm btn-danger ml-auto" disabled>Delete selected</button>
+              {% endif %}
+            </div>
+            {% if can_delete_runs %}
+              <div id="delete-status" class="px-4 text-danger small"></div>
+            {% endif %}
+            <div class="table-responsive">
+              <table class="table align-items-center table-flush">
+                <thead class="thead-light">
+                  <tr>
+                    {% if can_delete_runs %}<th style="width:1%"><input type="checkbox" id="select-all-runs" title="Select all"></th>{% endif %}
+                    <th>Run</th><th>Site</th><th>Machine</th><th>QA type</th><th>Images</th><th>Performed by</th><th>Result</th><th>Report</th>
+                  </tr>
+                </thead>
+                <tbody id="recent-runs-body">
+                  {% for r in recent_runs %}
+                    <tr data-run-id="{{ r.pk }}">
+                      {% if can_delete_runs %}<td><input type="checkbox" class="run-check" aria-label="Select run {{ r.qa_date|date:'Y-m-d H:i' }}"></td>{% endif %}
+                      <td>{{ r.qa_date|date:"Y-m-d H:i" }}</td>
+                      <td>{{ r.machine.site.site_name }}</td>
+                      <td>{{ r.machine.machine_name }}</td>
+                      <td>{{ r.qatype.qatype_name }}</td>
+                      <td>{{ r.image_date|date:"Y-m-d"|default:"-" }}</td>
+                      <td>{{ r.performed_by.get_username|default:"-" }}</td>
+                      <td><span class="badge qa-status" data-status="{{ r.status }}">{{ r.status }}</span></td>
+                      <td>{% if r.report %}<a href="{% url 'qa_report' r.pk %}" target="_blank">PDF</a>{% else %}-{% endif %}</td>
+                    </tr>
+                  {% empty %}
+                    <tr id="no-runs-row"><td colspan="{% if can_delete_runs %}9{% else %}8{% endif %}">No QA runs yet.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {% if can_delete_runs %}
+            <div id="run-menu" class="dropdown-menu show shadow">
+              <button type="button" class="dropdown-item text-danger" id="run-menu-delete">Delete</button>
+            </div>
+          {% endif %}
+        </div>
+
+        <!-- ============================================================ Upload Other QA -->
+        <div class="tab-pane fade" id="tab-upload" role="tabpanel" aria-labelledby="tab-upload-tab">
+          <div class="card shadow mb-4">
+            <div class="card-header border-0"><h3 class="mb-0">Upload QA Files</h3></div>
+            <div class="card-body pt-0">
+              <div class="form-row">
+                <div class="col-md-5 mb-3">
+                  <label for="upload-file" class="form-control-label">File (Excel, PDF, PNG or JPG, up to 50 MB)</label>
+                  <input type="file" id="upload-file" class="form-control" accept=".xlsx,.xlsm,.xls,.pdf,.png,.jpg,.jpeg">
+                </div>
+                <div class="col-md-2 mb-3">
+                  <label for="upload-date" class="form-control-label">QA date</label>
+                  <input type="date" id="upload-date" class="form-control">
+                </div>
+                <div class="col-md-5 mb-3">
+                  <label for="upload-description" class="form-control-label">Description (optional)</label>
+                  <input type="text" id="upload-description" class="form-control" maxlength="200" placeholder="e.g. Monthly output check">
+                </div>
+              </div>
+              <button id="upload-btn" type="button" class="btn btn-primary" disabled>Upload file</button>
+              <span id="upload-status" class="ml-3"></span>
+            </div>
+          </div>
+
+          <div class="card shadow mb-4">
+            <div class="card-header border-0"><h3 class="mb-0">Uploaded QA files</h3></div>
+            <div class="table-responsive">
+              <table class="table align-items-center table-flush qa-table">
+                <thead class="thead-light">
+                  <tr><th>QA date</th><th>Site</th><th>Machine</th><th>QA type</th><th>Document</th><th>Uploaded by</th><th>File</th></tr>
+                </thead>
+                <tbody id="upload-list-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============================================================ Finalize QA Report -->
+        <div class="tab-pane fade" id="tab-finalize" role="tabpanel" aria-labelledby="tab-finalize-tab">
+          <div class="card shadow mb-4">
+            <div class="card-header border-0 d-flex flex-wrap align-items-center">
+              <h3 class="mb-0 mr-4">Finalize QA Report</h3>
+              <label for="fin-month" class="mb-0 mr-2 small font-weight-bold">Month</label>
+              <input type="month" id="fin-month" class="form-control form-control-sm mr-2" style="width:11rem">
+              <button id="fin-btn" type="button" class="btn btn-sm btn-success ml-auto" disabled>Finalize QA Report</button>
+            </div>
+            <div class="px-4 pb-2 small text-muted">
+              The month is the month the report is for. Choosing it starts the report with that month's latest
+              Image QA run (by image date) and its QA files. Add or remove documents from any month in the list below,
+              and set their order here: the report is combined from the top row to the bottom row.
+              Finalize QA Report asks for comments, which go on the report's first page with the summary.
+              It is saved in the machine's finalized folder and appears in Review QA Reports as Unapproved.
+            </div>
+            <div id="fin-existing" class="px-4 pb-2 small"></div>
+            <div id="fin-status" class="px-4 pb-2 small"></div>
+            <h4 class="px-4 mb-1">Report contents (in order)</h4>
+            <div class="table-responsive">
+              <table class="table table-sm align-items-center table-flush qa-table">
+                <thead class="thead-light">
+                  <tr><th style="width:1%">#</th><th>Date</th><th>Type</th><th>Document</th><th>Result</th><th style="width:1%">Move</th></tr>
+                </thead>
+                <tbody id="fin-order-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card shadow mb-4">
+            <div class="card-header border-0 d-flex flex-wrap align-items-center">
+              <h3 class="mb-0">All QA documents</h3>
+              <span id="fin-page-info" class="small text-muted ml-3"></span>
+            </div>
+            <div class="px-4 pb-2 small text-muted">
+              Every Image QA run and QA file for the selected machine and QA type, newest first.
+              Tick a document to add it to the end of the report; untick it to take it out.
+              Documents from the chosen month are shown in bold.
+            </div>
+            <div class="table-responsive">
+              <table class="table align-items-center table-flush qa-table">
+                <thead class="thead-light">
+                  <tr>
+                    <th style="width:1%"><input type="checkbox" id="fin-select-all" title="Tick all on this page"></th>
+                    <th>Date</th><th>Type</th><th>Document</th><th>Result</th><th>By</th><th>Open</th>
+                  </tr>
+                </thead>
+                <tbody id="fin-list-body"></tbody>
+              </table>
+            </div>
+            <nav class="px-4 py-3" aria-label="QA documents pages">
+              <ul class="pagination pagination-sm justify-content-end mb-0" id="fin-pager"></ul>
+            </nav>
+          </div>
+
+          <!-- Pop-up: comments for the report's first page, then Finalize. -->
+          <dialog id="fin-dialog" aria-labelledby="fin-dialog-title">
+            <form method="dialog" id="fin-dialog-form">
+              <div class="p-4">
+                <h3 id="fin-dialog-title" class="mb-1">Finalize QA Report</h3>
+                <div id="fin-dialog-summary" class="small text-muted mb-3"></div>
+                <label for="fin-comments" class="small font-weight-bold mb-1">Comments</label>
+                <textarea id="fin-comments" class="form-control" rows="7" maxlength="4000"
+                          placeholder="Shown on the first page of the report, with the summary."></textarea>
+                <div id="fin-dialog-replace" class="small text-warning mt-2"></div>
+              </div>
+              <div class="px-4 pb-4 d-flex justify-content-end">
+                <button type="button" id="fin-dialog-cancel" class="btn btn-sm btn-secondary mr-2">Cancel</button>
+                <button type="submit" id="fin-dialog-ok" class="btn btn-sm btn-success">Finalize</button>
+              </div>
+            </form>
+          </dialog>
+        </div>
+
+        <!-- ============================================================ Review QA Reports -->
+        <div class="tab-pane fade" id="tab-review" role="tabpanel" aria-labelledby="tab-review-tab">
+          <div class="card shadow mb-4">
+            <div class="card-header border-0 d-flex align-items-center">
+              <h3 class="mb-0">Review QA Reports</h3>
+              <div class="ml-auto">
+                <button id="rev-approve" type="button" class="btn btn-sm btn-success" disabled>Approve</button>
+                <button id="rev-unapprove" type="button" class="btn btn-sm btn-outline-warning" disabled>Unapprove</button>
+              </div>
+            </div>
+            <div id="rev-note" class="px-4 pb-2 small text-muted"></div>
+            <div id="rev-status" class="px-4 pb-2 small"></div>
+            <div class="table-responsive">
+              <table class="table align-items-center table-flush qa-table" id="rev-table">
+                <thead class="thead-light">
+                  <tr>
+                    <th style="width:1%"><input type="checkbox" id="rev-select-all" title="Select all"></th>
+                    <th>Month</th><th>Site</th><th>Machine</th><th>QA type</th><th title="Number of documents">Docs</th>
+                    <th>Finalized</th><th>Status</th><th>Approver</th><th>Report</th>
+                  </tr>
+                </thead>
+                <tbody id="rev-list-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============================================================ Tolerance Templates -->
+        <div class="tab-pane fade" id="tab-tolerance" role="tabpanel" aria-labelledby="tab-tolerance-tab">
+          <div class="card shadow mb-4">
+            <div class="card-header border-0 d-flex align-items-center">
+              <div>
+                <h3 class="mb-0">Tolerance Templates</h3>
+                <div id="tolerance-scope" class="small text-muted mt-1"></div>
+              </div>
+              {% if user.is_superuser %}
+                <button id="tol-new" type="button" class="btn btn-sm btn-primary ml-auto" disabled
+                        title="Choose a site, machine and QA type first">New template</button>
+              {% endif %}
+            </div>
+            {% if user.is_authenticated and not user.is_superuser %}
+              <div class="px-4 pb-2 small text-muted">Only the system administrator can edit tolerance templates.</div>
+            {% endif %}
+            <div class="table-responsive">
+              <table class="table align-items-center table-flush qa-table">
+                <thead class="thead-light">
+                  <tr><th>Test</th><th>Template</th><th>Site</th><th>Machine</th><th>QA type</th><th>Tolerances in use</th><th>Last changed</th></tr>
+                </thead>
+                <tbody id="tol-list-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Editor for one template (filled in by the script below) -->
+          <div class="card shadow mb-4" id="tol-editor" style="display:none;">
+            <div class="card-header border-0">
+              <h3 class="mb-0" id="tol-editor-title">Tolerance template</h3>
+              <div id="tol-editor-scope" class="small text-muted mt-1"></div>
+            </div>
+            <div class="card-body pt-0">
+              <div class="form-row" id="tol-new-fields" style="display:none;">
+                <div class="col-md-6 mb-3">
+                  <label for="tol-test" class="form-control-label">Test</label>
+                  <select id="tol-test" class="form-control"></select>
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label for="tol-source" class="form-control-label">Start from</label>
+                  <select id="tol-source" class="form-control"></select>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="col-md-6 mb-3">
+                  <label for="tol-name" class="form-control-label">Template name</label>
+                  <input type="text" id="tol-name" class="form-control" maxlength="100">
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label for="tol-description" class="form-control-label">Description</label>
+                  <input type="text" id="tol-description" class="form-control" maxlength="2000">
+                </div>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm align-items-center tol-table">
+                  <thead class="thead-light">
+                    <tr>
+                      <th>Parameter</th><th>Unit</th><th>Baseline</th><th>± Warn</th><th>± Fail</th>
+                      <th class="text-center">Enable</th><th class="text-center">Display</th>
+                      {% if user.is_superuser %}<th></th>{% endif %}
+                    </tr>
+                  </thead>
+                  <tbody id="tol-items-body"></tbody>
+                </table>
+              </div>
+              <p class="small text-muted mb-3">A result passes within baseline ± Warn, gives a warning up to ± Fail, and fails beyond ± Fail.
+                Only enabled rows are used for grading; Display controls whether the value is shown.
+                CBCT: rows named "HU reference: Air" (also PMP, LDPE, Polystyrene, Acrylic, Teflon, Delrin, 20% Bone, 50% Bone)
+                set the expected HU in the baseline; Max HU deviation is then checked against them, for those inserts only.
+                Leave their Warn and Fail empty and Enable unticked.</p>
+              {% if user.is_superuser %}
+                <button id="tol-add-row" type="button" class="btn btn-sm btn-secondary">Add row</button>
+                <button id="tol-save" type="button" class="btn btn-sm btn-success">Save</button>
+                <button id="tol-cancel" type="button" class="btn btn-sm btn-link">Close</button>
+                <button id="tol-delete" type="button" class="btn btn-sm btn-outline-danger float-right">Delete template</button>
+              {% else %}
+                <button id="tol-cancel" type="button" class="btn btn-sm btn-link">Close</button>
+              {% endif %}
+              <span id="tol-status" class="ml-3 small"></span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      {% include "includes/footer.html" %}
+    </div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+
+    const site = document.getElementById("site");
+    const machine = document.getElementById("machine");
+    const qatype = document.getElementById("qatype");
+    const loggedIn = {{ user.is_authenticated|yesno:"true,false" }};
+    const canDelete = {{ can_delete_runs|yesno:"true,false" }};
+    const csrfToken = () => document.querySelector("[name=csrfmiddlewaretoken]").value;
+
+    // ------------------------------------------------------------ shared helpers
+    const BADGE = {Pass: "badge-success", Review: "badge-info", Warning: "badge-warning", Fail: "badge-danger",
+                   Error: "badge-dark"};
+
+    function badge(status) {
+        const span = document.createElement("span");
+        span.className = "badge " + (BADGE[status] || "badge-secondary");
+        span.textContent = status;
+        return span;
+    }
+    document.querySelectorAll(".qa-status").forEach(el => {
+        el.classList.add(BADGE[el.dataset.status] || "badge-secondary");
+    });
+
+    function cell(row, content) {
+        const td = row.insertCell();
+        if (content instanceof Node) td.appendChild(content); else td.textContent = content;
+        td.style.whiteSpace = "normal";
+        return td;
+    }
+
+    function link(url, text) {
+        if (!url) return "-";
+        const a = document.createElement("a");
+        a.href = url;
+        a.target = "_blank";
+        a.textContent = text;
+        return a;
+    }
+    const pdfLink = url => link(url, "PDF");
+
+    // Links for a document: Image QA -> PDF; Excel upload -> PDF and Excel; other uploads -> Open.
+    function docLinks(d) {
+        if (d.kind === "Image QA") return pdfLink(d.url);
+        if (!d.pdf_url) return link(d.url, "Open");
+        const span = document.createElement("span");
+        span.append(link(d.pdf_url, "PDF"), " | ", link(d.url, "Excel"));
+        return span;
+    }
+
+    function emptyRow(body, colspan, text) {
+        body.innerHTML = "";
+        const td = body.insertRow().insertCell();
+        td.colSpan = colspan;
+        td.textContent = text;
+    }
+
+    // Read a server reply as JSON; turn HTML error pages into a readable message.
+    function readJson(response) {
+        return response.text().then(text => {
+            let data;
+            try { data = JSON.parse(text); }
+            catch (e) {
+                data = {error: response.status === 403
+                    ? "The page has expired. Please reload the page and try again."
+                    : `The server returned an error (HTTP ${response.status}). Check the server window for details.`};
+            }
+            if (!response.ok) throw new Error(data.error || `Request failed (HTTP ${response.status}).`);
+            return data;
+        });
+    }
+
+    function post(url, form) {
+        return fetch(url, {method: "POST", body: form, credentials: "same-origin",
+                           headers: {"X-CSRFToken": csrfToken()}});
+    }
+
+    // ------------------------------------------------------------ Site / Machine / QA type
+    function reset(select, label) {
+        select.innerHTML = '<option value="">' + label + '</option>';
+        select.disabled = true;
+    }
+
+    // Fill a dropdown from a lookup URL. If the choice changed while
+    // waiting, ignore the late answer so the lists never get mixed up.
+    function load(select, url, idKey, nameKey, emptyLabel, stillCurrent) {
+        fetch(url)
+            .then(response => response.json())
+            .then(data => {
+                if (!stillCurrent()) return;
+                data.forEach(item => select.add(new Option(item[nameKey], item[idKey])));
+                if (data.length === 0) {
+                    select.options[0].text = emptyLabel;
+                }
+                select.disabled = data.length === 0;
+            });
+    }
+
+    site.addEventListener("change", function() {
+        const siteId = this.value;
+        reset(machine, "Select Machine");
+        reset(qatype, "Select QA Type");
+        if (!siteId) return;
+        load(machine, `/get-machines/?site_id=${encodeURIComponent(siteId)}`,
+             "machine_id", "machine_name", "No machines at this site",
+             () => site.value === siteId);
+    });
+
+    machine.addEventListener("change", function() {
+        const machineId = this.value;
+        reset(qatype, "Select QA Type");
+        if (!machineId) return;
+        load(qatype, `/get-qatypes/?machine_id=${encodeURIComponent(machineId)}`,
+             "qatype_id", "qatype_name", "No QA types for this machine",
+             () => machine.value === machineId);
+    });
+
+    function selectionText() {
+        const parts = [site, machine, qatype].filter(s => s.value).map(s => s.options[s.selectedIndex].text);
+        return parts.length ? parts.join(" / ") : "all sites, machines and QA types";
+    }
+
+    // Everything that depends on the selection is refreshed here.
+    function selectionChanged() {
+        updateRunButton();
+        updateUploadButton();
+        loadDocuments();
+        loadReviews();
+        document.getElementById("tolerance-scope").textContent = "Showing: " + selectionText();
+        loadTolerances();
+    }
+    [site, machine, qatype].forEach(el => el.addEventListener("change", selectionChanged));
+
+    // ------------------------------------------------------------ Perform Image QA
+    const runBtn = document.getElementById("run-qa");
+    const runStatus = document.getElementById("run-status");
+    let running = false;
+
+    function updateRunButton() {
+        runBtn.disabled = running || !loggedIn || !qatype.value || !machine.value;
+    }
+
+    function showRun(run) {
+        document.getElementById("run-results-title").textContent =
+            `${run.qatype} - ${run.machine} (${run.site}): ${run.status}` +
+            (run.image_date ? `, images from ${run.image_date}` : "");
+        const reportLink = document.getElementById("run-report-link");
+        reportLink.style.display = run.report_url ? "" : "none";
+        reportLink.href = run.report_url || "#";
+
+        const body = document.getElementById("run-results-body");
+        body.innerHTML = "";
+        run.results.forEach(r => {
+            const row = body.insertRow();
+            cell(row, r.test);
+            cell(row, badge(r.status));
+            const details = cell(row, r.summary);
+            if (r.images) {
+                const small = document.createElement("div");
+                small.className = "text-muted small";
+                small.textContent = "Images: " + r.images;
+                details.appendChild(small);
+            }
+            cell(row, pdfLink(r.report_url));
+        });
+        document.getElementById("run-results-card").style.display = "";
+
+        // Add the run to the top of the recent runs table.
+        const noRuns = document.getElementById("no-runs-row");
+        if (noRuns) noRuns.remove();
+        const recent = document.getElementById("recent-runs-body").insertRow(0);
+        recent.dataset.runId = run.id;
+        if (canDelete) {
+            const box = document.createElement("input");
+            box.type = "checkbox";
+            box.className = "run-check";
+            box.setAttribute("aria-label", "Select run " + run.qa_date);
+            cell(recent, box);
+        }
+        [run.qa_date, run.site, run.machine, run.qatype, run.image_date || "-", run.performed_by || "-"]
+            .forEach(v => cell(recent, v));
+        cell(recent, badge(run.status));
+        cell(recent, pdfLink(run.report_url));
+        updateRunSelection();
+        loadDocuments();
+    }
+
+    runBtn.addEventListener("click", function() {
+        running = true;
+        updateRunButton();
+        runStatus.textContent = "Running QA. This takes about a minute; please keep this page open.";
+        const form = new FormData();
+        form.append("machine_id", machine.value);
+        form.append("qatype_id", qatype.value);
+        post("/run-qa/", form)
+            .then(readJson)
+            .then(data => { runStatus.textContent = "Finished."; showRun(data); })
+            .catch(err => { runStatus.textContent = "QA could not run: " + err.message; })
+            .finally(() => { running = false; updateRunButton(); });
+    });
+
+    // Select and delete QA runs
+    const recentBody = document.getElementById("recent-runs-body");
+    const deleteBtn = document.getElementById("delete-runs");
+    const deleteStatus = document.getElementById("delete-status");
+    const selectAllRuns = document.getElementById("select-all-runs");
+    const menu = document.getElementById("run-menu");
+
+    const runRows = () => Array.from(recentBody.querySelectorAll("tr[data-run-id]"));
+    const selectedRuns = () => runRows().filter(tr => tr.querySelector(".run-check")?.checked);
+
+    function updateRunSelection() {
+        if (!canDelete) return;
+        const rows = runRows();
+        const chosen = selectedRuns();
+        rows.forEach(tr => tr.classList.toggle("qa-selected", chosen.includes(tr)));
+        deleteBtn.disabled = chosen.length === 0;
+        deleteBtn.textContent = chosen.length ? `Delete selected (${chosen.length})` : "Delete selected";
+        selectAllRuns.checked = rows.length > 0 && chosen.length === rows.length;
+        selectAllRuns.indeterminate = chosen.length > 0 && chosen.length < rows.length;
+    }
+
+    function hideMenu() { if (menu) menu.style.display = "none"; }
+
+    function deleteSelectedRuns() {
+        hideMenu();
+        const rows = selectedRuns();
+        if (!rows.length) return;
+        const n = rows.length;
+        if (!confirm(`Delete ${n} QA run${n > 1 ? "s" : ""}? This also deletes ${n > 1 ? "their" : "its"} test results and PDF reports, and cannot be undone.`)) return;
+        const form = new FormData();
+        rows.forEach(tr => form.append("ids", tr.dataset.runId));
+        deleteBtn.disabled = true;
+        deleteStatus.textContent = "";
+        post("/delete-qa-runs/", form)
+            .then(readJson)
+            .then(data => {
+                const gone = new Set(data.deleted.map(String));
+                runRows().forEach(tr => { if (gone.has(tr.dataset.runId)) tr.remove(); });
+                if (!runRows().length) {
+                    emptyRow(recentBody, 9, "No QA runs yet.");
+                    recentBody.rows[0].id = "no-runs-row";
+                }
+                loadDocuments();
+            })
+            .catch(err => { deleteStatus.textContent = err.message; })
+            .finally(updateRunSelection);
+    }
+
+    if (canDelete) {
+        // Click anywhere on a row (except links) to select or unselect it.
+        recentBody.addEventListener("click", e => {
+            const tr = e.target.closest("tr[data-run-id]");
+            if (!tr || e.target.closest("a")) return;
+            if (!e.target.classList.contains("run-check")) {
+                const box = tr.querySelector(".run-check");
+                box.checked = !box.checked;
+            }
+            updateRunSelection();
+        });
+        selectAllRuns.addEventListener("change", () => {
+            runRows().forEach(tr => { tr.querySelector(".run-check").checked = selectAllRuns.checked; });
+            updateRunSelection();
+        });
+        deleteBtn.addEventListener("click", deleteSelectedRuns);
+        document.getElementById("run-menu-delete").addEventListener("click", deleteSelectedRuns);
+
+        // Right-click a row: select it (if it isn't already) and show the Delete menu.
+        recentBody.addEventListener("contextmenu", e => {
+            const tr = e.target.closest("tr[data-run-id]");
+            if (!tr) return;
+            e.preventDefault();
+            const box = tr.querySelector(".run-check");
+            if (!box.checked) {
+                runRows().forEach(r => { r.querySelector(".run-check").checked = false; });
+                box.checked = true;
+            }
+            updateRunSelection();
+            const n = selectedRuns().length;
+            document.getElementById("run-menu-delete").textContent = n > 1 ? `Delete ${n} runs` : "Delete";
+            menu.style.left = Math.min(e.clientX, window.innerWidth - 200) + "px";
+            menu.style.top = Math.min(e.clientY, window.innerHeight - 60) + "px";
+            menu.style.display = "block";
+        });
+        document.addEventListener("click", e => { if (!e.target.closest("#run-menu")) hideMenu(); });
+        document.addEventListener("keydown", e => { if (e.key === "Escape") hideMenu(); });
+        window.addEventListener("scroll", hideMenu, true);
+        updateRunSelection();
+    }
+
+    // ------------------------------------------------------------ Upload Other QA
+    const uploadFile = document.getElementById("upload-file");
+    const uploadDate = document.getElementById("upload-date");
+    const uploadDescription = document.getElementById("upload-description");
+    const uploadBtn = document.getElementById("upload-btn");
+    const uploadStatus = document.getElementById("upload-status");
+    let uploading = false;
+
+    uploadDate.valueAsDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);  // today
+
+    function updateUploadButton() {
+        uploadBtn.disabled = uploading || !loggedIn || !machine.value || !qatype.value || !uploadFile.files.length;
+    }
+    uploadFile.addEventListener("change", updateUploadButton);
+
+    uploadBtn.addEventListener("click", function() {
+        const file = uploadFile.files[0];
+        if (!file) return;
+        if (file.size > 50 * 1024 * 1024) {
+            uploadStatus.textContent = "The file is larger than 50 MB.";
+            return;
+        }
+        uploading = true;
+        updateUploadButton();
+        uploadStatus.textContent = /\.(xlsx|xlsm|xls)$/i.test(file.name)
+            ? "Uploading and converting with Excel. This can take up to a minute..."
+            : "Uploading...";
+        const form = new FormData();
+        form.append("machine_id", machine.value);
+        form.append("qatype_id", qatype.value);
+        form.append("qa_date", uploadDate.value);
+        form.append("description", uploadDescription.value);
+        form.append("file", file);
+        post("/upload-other-qa/", form)
+            .then(readJson)
+            .then(doc => {
+                uploadStatus.textContent = `Uploaded "${doc.name}".`;
+                uploadFile.value = "";
+                uploadDescription.value = "";
+                loadDocuments();
+            })
+            .catch(err => { uploadStatus.textContent = "Upload failed: " + err.message; })
+            .finally(() => { uploading = false; updateUploadButton(); });
+    });
+
+    // ------------------------------------------------------------ helpers for tick-box tables
+    function selectionParams() {
+        const params = new URLSearchParams();
+        if (site.value) params.set("site_id", site.value);
+        if (machine.value) params.set("machine_id", machine.value);
+        if (qatype.value) params.set("qatype_id", qatype.value);
+        return params;
+    }
+
+    function checkBox(className, checked, label) {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.className = className;
+        box.checked = checked;
+        box.setAttribute("aria-label", label);
+        return box;
+    }
+
+    // Click anywhere on a row (except links) to tick or untick it; the header box ticks all rows.
+    function wireTicks(body, rowSelector, boxClass, selectAll, onChange) {
+        body.addEventListener("click", e => {
+            const tr = e.target.closest(rowSelector);
+            if (!tr || e.target.closest("a, button")) return;
+            if (!e.target.classList.contains(boxClass)) {
+                const box = tr.querySelector("." + boxClass);
+                box.checked = !box.checked;
+            }
+            onChange();
+        });
+        selectAll.addEventListener("change", () => {
+            body.querySelectorAll("." + boxClass).forEach(box => { box.checked = selectAll.checked; });
+            onChange();
+        });
+    }
+
+    function showTicks(rows, chosen, selectAll) {
+        rows.forEach(tr => tr.classList.toggle("qa-selected", chosen.includes(tr)));
+        selectAll.checked = rows.length > 0 && chosen.length === rows.length;
+        selectAll.indeterminate = chosen.length > 0 && chosen.length < rows.length;
+    }
+
+    function message(el, text, cls) {
+        el.className = el.className.replace(/\btext-\w+\b/g, "").trim() + " " + (cls || "text-muted");
+        el.textContent = text;
+    }
+
+    // Image QA runs and QA files changed: refresh the lists that show them.
+    function loadDocuments() {
+        loadUploads();
+        loadFinalize();
+    }
+
+    // ------------------------------------------------------------ Uploaded QA files list
+    const uploadBody = document.getElementById("upload-list-body");
+    let uploadRequest = 0;
+
+    function loadUploads() {
+        if (!loggedIn) { emptyRow(uploadBody, 7, "Please log in to see uploaded files."); return; }
+        const params = selectionParams();
+        params.set("kind", "other");
+        const request = ++uploadRequest;
+        fetch("/qa-documents/?" + params.toString(), {credentials: "same-origin"})
+            .then(readJson)
+            .then(data => {
+                if (request !== uploadRequest) return;  // a newer selection is loading
+                uploadBody.innerHTML = "";
+                data.documents.forEach(d => {
+                    const row = uploadBody.insertRow();
+                    [d.date, d.site, d.machine, d.qatype, d.name, d.by || "-"].forEach(v => cell(row, v));
+                    cell(row, docLinks(d));
+                });
+                if (!data.documents.length) emptyRow(uploadBody, 7, "No QA files for " + selectionText() + ".");
+            })
+            .catch(err => { if (request === uploadRequest) emptyRow(uploadBody, 7, err.message); });
+    }
+
+    // ------------------------------------------------------------ Finalize QA Report
+    const finBody = document.getElementById("fin-list-body");
+    const finOrderBody = document.getElementById("fin-order-body");
+    const finPager = document.getElementById("fin-pager");
+    const finPageInfo = document.getElementById("fin-page-info");
+    const finMonth = document.getElementById("fin-month");
+    const finBtn = document.getElementById("fin-btn");
+    const finStatus = document.getElementById("fin-status");
+    const finExisting = document.getElementById("fin-existing");
+    const finSelectAll = document.getElementById("fin-select-all");
+    const FIN_PAGE_SIZE = 15;
+    let finRequest = 0;
+    let finCurrent = null;   // the month's finalized report, if there is one
+    let finDocs = [];        // every document for the machine and QA type, newest first
+    let finByKey = new Map();
+    let finOrder = [];       // keys of the documents in the report, in report order
+    let finPage = 1;
+    let finContext = "";     // machine | QA type | month the current report order belongs to
+    const today = new Date();
+    finMonth.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+
+    const finRows = () => Array.from(finBody.querySelectorAll("tr[data-doc-key]"));
+    const finLocked = () => !!finCurrent && finCurrent.status === "Approved";
+
+    function updateFinSelection() {
+        const n = finOrder.length;
+        finBtn.disabled = !loggedIn || finLocked() || !n;
+        finBtn.textContent = n ? `Finalize QA Report (${n} document${n > 1 ? "s" : ""})` : "Finalize QA Report";
+    }
+
+    // The report contents, in order, with controls to move or remove each document.
+    function renderFinOrder() {
+        finOrderBody.innerHTML = "";
+        finOrder.forEach((key, i) => {
+            const d = finByKey.get(key);
+            const row = finOrderBody.insertRow();
+            row.dataset.docKey = key;
+            row.draggable = true;
+            cell(row, String(i + 1)).className = "fin-pos";
+            [d.date, d.kind, d.name].forEach(v => cell(row, v));
+            cell(row, d.result ? badge(d.result) : "-");
+            const controls = cell(row, moveControls(key, i, `${d.kind} ${d.date}`));
+            controls.style.whiteSpace = "nowrap";
+        });
+        if (!finOrder.length) {
+            emptyRow(finOrderBody, 6, finDocs.length ? "No documents in the report yet. Tick documents in the list below."
+                                                     : "Nothing to finalize yet.");
+        }
+        updateFinSelection();
+    }
+
+    function moveControls(key, index, label) {
+        const span = document.createElement("span");
+        const handle = document.createElement("span");
+        handle.className = "fin-handle";
+        handle.textContent = "☰";
+        handle.title = "Drag to move";
+        span.appendChild(handle);
+        [["↑", -1, "Move up", index === 0], ["↓", 1, "Move down", index === finOrder.length - 1],
+         ["×", 0, "Remove from the report", false]].forEach(([text, step, title, disabled]) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn btn-sm btn-link p-0 px-1" + (step === 0 ? " text-danger" : "");
+            btn.textContent = text;
+            btn.title = title;
+            btn.disabled = disabled;
+            btn.setAttribute("aria-label", `${title}: ${label}`);
+            btn.addEventListener("click", () => {
+                if (step === 0) {
+                    finOrder = finOrder.filter(k => k !== key);
+                } else {
+                    const to = index + step;
+                    [finOrder[index], finOrder[to]] = [finOrder[to], finOrder[index]];
+                }
+                renderFinOrder();
+                renderFinList();
+            });
+            span.appendChild(btn);
+        });
+        return span;
+    }
+
+    // One page of all documents; a ticked box means the document is in the report.
+    function renderFinList() {
+        const pages = Math.max(1, Math.ceil(finDocs.length / FIN_PAGE_SIZE));
+        finPage = Math.min(Math.max(1, finPage), pages);
+        const first = (finPage - 1) * FIN_PAGE_SIZE;
+        const shown = finDocs.slice(first, first + FIN_PAGE_SIZE);
+        finBody.innerHTML = "";
+        shown.forEach(d => {
+            const row = finBody.insertRow();
+            row.dataset.docKey = d.key;
+            if (d.in_month) row.classList.add("fin-in-month");
+            cell(row, checkBox("fin-check", finOrder.includes(d.key), `Include ${d.kind} ${d.date}`));
+            [d.date, d.kind, d.name + (d.note ? ` (${d.note})` : "")].forEach(v => cell(row, v));
+            cell(row, d.result ? badge(d.result) : "-");
+            cell(row, d.by || "-");
+            cell(row, docLinks(d));
+        });
+        if (!finDocs.length) emptyRow(finBody, 7, `No Image QA runs or QA files for ${selectionText()}.`);
+        showTicks(finRows(), finRows().filter(tr => tr.querySelector(".fin-check").checked), finSelectAll);
+        finPageInfo.textContent = finDocs.length
+            ? `Showing ${first + 1}–${first + shown.length} of ${finDocs.length}` : "";
+        renderFinPager(pages);
+    }
+
+    function renderFinPager(pages) {
+        finPager.innerHTML = "";
+        if (pages <= 1) return;
+        function item(label, page, opts = {}) {
+            const li = document.createElement("li");
+            li.className = "page-item" + (opts.active ? " active" : "") + (opts.disabled ? " disabled" : "");
+            const a = document.createElement("a");
+            a.className = "page-link";
+            a.href = "#";
+            a.textContent = label;
+            if (opts.title) a.setAttribute("aria-label", opts.title);
+            if (opts.active) a.setAttribute("aria-current", "page");
+            a.addEventListener("click", e => {
+                e.preventDefault();
+                if (opts.disabled || opts.active || !page) return;
+                finPage = page;
+                renderFinList();
+            });
+            li.appendChild(a);
+            finPager.appendChild(li);
+        }
+        item("‹", finPage - 1, {disabled: finPage === 1, title: "Previous page"});
+        // First, last, and the pages around the current one; gaps shown as "…".
+        let last = 0;
+        for (let p = 1; p <= pages; p++) {
+            if (p === 1 || p === pages || Math.abs(p - finPage) <= 1) {
+                if (p - last > 1) item("…", null, {disabled: true});
+                item(String(p), p, {active: p === finPage, title: `Page ${p}`});
+                last = p;
+            }
+        }
+        item("›", finPage + 1, {disabled: finPage === pages, title: "Next page"});
+    }
+
+    // Ticking or unticking rows on the page adds them to the end of the report or takes them out.
+    function syncFinTicks() {
+        finRows().forEach(tr => {
+            const key = tr.dataset.docKey;
+            const ticked = tr.querySelector(".fin-check").checked;
+            if (ticked && !finOrder.includes(key)) finOrder.push(key);
+            if (!ticked) finOrder = finOrder.filter(k => k !== key);
+        });
+        showTicks(finRows(), finRows().filter(tr => tr.querySelector(".fin-check").checked), finSelectAll);
+        renderFinOrder();
+    }
+
+    function showExisting(rep) {
+        finCurrent = rep;
+        finExisting.textContent = "";
+        if (!rep) return;
+        message(finExisting, `The ${rep.month_label} report was finalized on ${rep.finalized}` +
+            (rep.finalized_by ? ` by ${rep.finalized_by}` : "") + ` and is ${rep.status}. ` +
+            (finLocked() ? "Unapprove it in Review QA Reports before finalizing it again. "
+                         : "Finalizing again replaces it. "), finLocked() ? "text-danger" : "text-warning");
+        finExisting.appendChild(link(rep.url, "Open the current report"));
+    }
+
+    function clearFinalize(text) {
+        finDocs = [];
+        finByKey = new Map();
+        finOrder = [];
+        finContext = "";
+        emptyRow(finBody, 7, text);
+        emptyRow(finOrderBody, 6, text);
+        finPager.innerHTML = "";
+        finPageInfo.textContent = "";
+        showExisting(null);
+        updateFinSelection();
+    }
+
+    function loadFinalize() {
+        message(finStatus, "");
+        if (!loggedIn) { clearFinalize("Please log in to finalize QA reports."); return; }
+        if (!machine.value || !qatype.value || !finMonth.value) {
+            clearFinalize("Choose a site, machine and QA type above, and a month.");
+            return;
+        }
+        const params = selectionParams();
+        params.set("month", finMonth.value);
+        const context = `${machine.value}|${qatype.value}|${finMonth.value}`;
+        const request = ++finRequest;
+        fetch("/finalize-candidates/?" + params.toString(), {credentials: "same-origin"})
+            .then(readJson)
+            .then(data => {
+                if (request !== finRequest) return;
+                finDocs = data.documents;
+                finByKey = new Map(finDocs.map(d => [d.key, d]));
+                if (context === finContext) {
+                    // Same report as before (e.g. a file was just uploaded): keep the chosen order.
+                    finOrder = finOrder.filter(k => finByKey.has(k));
+                } else {
+                    // A different month or machine: start from that month's default documents,
+                    // and show the page with the month's newest document.
+                    finOrder = data.default_keys.filter(k => finByKey.has(k));
+                    const firstInMonth = finDocs.findIndex(d => d.in_month);
+                    finPage = firstInMonth >= 0 ? Math.floor(firstInMonth / FIN_PAGE_SIZE) + 1 : 1;
+                    finContext = context;
+                }
+                showExisting(data.existing);
+                renderFinOrder();
+                renderFinList();
+            })
+            .catch(err => { if (request === finRequest) clearFinalize(err.message); });
+    }
+
+    wireTicks(finBody, "tr[data-doc-key]", "fin-check", finSelectAll, syncFinTicks);
+    finMonth.addEventListener("change", loadFinalize);
+
+    // Drag rows in the report contents to reorder them.
+    let dragRow = null;
+    finOrderBody.addEventListener("dragstart", e => {
+        dragRow = e.target.closest("tr[data-doc-key]");
+        if (!dragRow) return;
+        dragRow.classList.add("fin-dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", dragRow.dataset.docKey);  // needed for Firefox
+    });
+    finOrderBody.addEventListener("dragover", e => {
+        if (!dragRow) return;
+        e.preventDefault();
+        const target = e.target.closest("tr[data-doc-key]");
+        if (!target || target === dragRow) return;
+        const box = target.getBoundingClientRect();
+        const below = e.clientY > box.top + box.height / 2;
+        finOrderBody.insertBefore(dragRow, below ? target.nextElementSibling : target);
+    });
+    finOrderBody.addEventListener("drop", e => e.preventDefault());
+    finOrderBody.addEventListener("dragend", () => {
+        if (!dragRow) return;
+        dragRow = null;
+        finOrder = Array.from(finOrderBody.querySelectorAll("tr[data-doc-key]")).map(tr => tr.dataset.docKey);
+        renderFinOrder();
+    });
+
+    // Finalize QA Report opens a pop-up for the comments; its Finalize button makes the report.
+    const finDialog = document.getElementById("fin-dialog");
+    const finComments = document.getElementById("fin-comments");
+    let finCommentsContext = "";  // the report the typed comments belong to
+
+    function finResultSummary(keys) {
+        const counts = {};
+        keys.forEach(k => { const r = (finByKey.get(k) || {}).result || "No result"; counts[r] = (counts[r] || 0) + 1; });
+        return Object.entries(counts).map(([r, n]) => `${n} ${r}`).join(", ");
+    }
+
+    finBtn.addEventListener("click", function() {
+        if (!finOrder.length || finLocked()) return;
+        const n = finOrder.length;
+        const [y, m] = finMonth.value.split("-").map(Number);
+        const month = new Date(y, m - 1, 1).toLocaleString("en-US", {month: "long", year: "numeric"});
+        document.getElementById("fin-dialog-title").textContent = `Finalize the ${month} QA report`;
+        document.getElementById("fin-dialog-summary").textContent =
+            `${selectionText()}: ${n} document${n > 1 ? "s" : ""} (${finResultSummary(finOrder)}).`;
+        document.getElementById("fin-dialog-replace").textContent = finCurrent
+            ? `This replaces the report finalized on ${finCurrent.finalized}.` : "";
+        // Start from the saved comments of this month's report; keep typed text if reopened for the same report.
+        if (finCommentsContext !== finContext) {
+            finComments.value = finCurrent ? (finCurrent.comments || "") : "";
+            finCommentsContext = finContext;
+        }
+        finDialog.showModal();
+        finComments.focus();
+    });
+    document.getElementById("fin-dialog-cancel").addEventListener("click", () => finDialog.close());
+    document.getElementById("fin-dialog-form").addEventListener("submit", function(e) {
+        e.preventDefault();
+        finDialog.close();
+        finalizeReport(finComments.value);
+    });
+
+    function finalizeReport(comments) {
+        const rows = finOrder.slice();
+        if (!rows.length) return;
+        finBtn.disabled = true;
+        message(finStatus, "Combining and saving the report...");
+        const form = new FormData();
+        form.append("machine_id", machine.value);
+        form.append("qatype_id", qatype.value);
+        form.append("month", finMonth.value);
+        form.append("comments", comments);
+        rows.forEach(key => form.append("docs", key));
+        post("/finalize-qa-report/", form)
+            .then(readJson)
+            .then(rep => {
+                message(finStatus, `${rep.replaced ? "Replaced" : "Finalized"} the ${rep.month_label} report ` +
+                    `(${rep.documents} document${rep.documents > 1 ? "s" : ""}), saved in ${rep.saved_as}. `, "text-success");
+                finStatus.appendChild(link(rep.url, "Open PDF"));
+                showExisting(rep);
+                loadReviews();
+            })
+            .catch(err => message(finStatus, "Could not finalize: " + err.message, "text-danger"))
+            .finally(updateFinSelection);
+    }
+
+    // ------------------------------------------------------------ Review QA Reports
+    const revBody = document.getElementById("rev-list-body");
+    const revSelectAll = document.getElementById("rev-select-all");
+    const approveBtn = document.getElementById("rev-approve");
+    const unapproveBtn = document.getElementById("rev-unapprove");
+    const revStatus = document.getElementById("rev-status");
+    const revNote = document.getElementById("rev-note");
+    const STATUS_BADGE = {Approved: "badge-success", Unapproved: "badge-warning"};
+    let canApprove = false;
+    let revRequest = 0;
+
+    const revRows = () => Array.from(revBody.querySelectorAll("tr[data-report-id]"));
+    const revChosen = () => revRows().filter(tr => tr.querySelector(".rev-check").checked);
+
+    function updateRevSelection() {
+        const chosen = revChosen();
+        showTicks(revRows(), chosen, revSelectAll);
+        approveBtn.disabled = unapproveBtn.disabled = !canApprove || !chosen.length;
+    }
+
+    // A name with its date underneath, in smaller grey text.
+    function twoLines(main, sub) {
+        const span = document.createElement("span");
+        span.textContent = main;
+        if (sub) {
+            const small = document.createElement("span");
+            small.className = "rev-sub";
+            small.textContent = sub;
+            span.appendChild(small);
+        }
+        return span;
+    }
+
+    function statusBadge(status) {
+        const span = document.createElement("span");
+        span.className = "badge " + (STATUS_BADGE[status] || "badge-secondary");
+        span.textContent = status;
+        return span;
+    }
+
+    function loadReviews() {
+        if (!loggedIn) { emptyRow(revBody, 10, "Please log in to review QA reports."); return; }
+        const keep = new Set(revChosen().map(tr => tr.dataset.reportId));
+        const request = ++revRequest;
+        fetch("/finalized-reports/?" + selectionParams().toString(), {credentials: "same-origin"})
+            .then(readJson)
+            .then(data => {
+                if (request !== revRequest) return;
+                canApprove = data.can_approve;
+                revNote.textContent = canApprove ? "Tick reports, then Approve or Unapprove them."
+                    : "You can view these reports. Approving needs the \"Can approve QA reports\" permission; ask the system administrator.";
+                revBody.innerHTML = "";
+                data.reports.forEach(rep => {
+                    const row = revBody.insertRow();
+                    row.dataset.reportId = rep.id;
+                    row.title = rep.contents;  // hover to see what the report contains
+                    cell(row, checkBox("rev-check", keep.has(String(rep.id)), `Select ${rep.machine} ${rep.month_label}`));
+                    [rep.month_label, rep.site, rep.machine, rep.qatype, rep.documents].forEach(v => cell(row, v));
+                    cell(row, twoLines(rep.finalized_by || "-", rep.finalized));
+                    cell(row, statusBadge(rep.status));
+                    cell(row, rep.approver ? twoLines(rep.approver, rep.approved) : "-");
+                    cell(row, pdfLink(rep.url));
+                });
+                if (!data.reports.length) emptyRow(revBody, 10, "No finalized reports for " + selectionText() + ".");
+                updateRevSelection();
+            })
+            .catch(err => { if (request === revRequest) emptyRow(revBody, 10, err.message); });
+    }
+
+    function setReportStatus(action) {
+        const rows = revChosen();
+        if (!rows.length) return;
+        const n = rows.length;
+        const what = `${n} report${n > 1 ? "s" : ""}`;
+        if (!confirm(action === "approve" ? `Approve ${what} as {{ user.get_full_name|default:user.get_username|escapejs }}?`
+                                          : `Unapprove ${what}? The approver will be cleared.`)) return;
+        approveBtn.disabled = unapproveBtn.disabled = true;
+        const form = new FormData();
+        form.append("action", action);
+        rows.forEach(tr => form.append("ids", tr.dataset.reportId));
+        post("/finalized-reports/status/", form)
+            .then(readJson)
+            .then(data => {
+                const extra = (data.problems || []).map(p => " Not changed: " + p + ".")
+                    .concat((data.notes || []).map(n => " " + n)).join("");
+                message(revStatus, `${data.reports.length} report${data.reports.length > 1 ? "s" : ""} ` +
+                    (action === "approve" ? "approved" : "unapproved") +
+                    (action === "approve" ? "; the approver and date are on the report's first page." : ".") + extra,
+                    (data.problems || []).length || (data.notes || []).length ? "text-warning" : "text-success");
+                loadReviews();
+                loadFinalize();  // the Finalize tab shows whether the month's report is locked
+            })
+            .catch(err => message(revStatus, err.message, "text-danger"))
+            .finally(updateRevSelection);
+    }
+
+    wireTicks(revBody, "tr[data-report-id]", "rev-check", revSelectAll, updateRevSelection);
+    approveBtn.addEventListener("click", () => setReportStatus("approve"));
+    unapproveBtn.addEventListener("click", () => setReportStatus("unapprove"));
+
+    // ------------------------------------------------------------ Tolerance Templates
+    const isSuper = {{ user.is_superuser|yesno:"true,false" }};
+    const tolBody = document.getElementById("tol-list-body");
+    const tolEditor = document.getElementById("tol-editor");
+    const tolItems = document.getElementById("tol-items-body");
+    const tolName = document.getElementById("tol-name");
+    const tolDescription = document.getElementById("tol-description");
+    const tolTest = document.getElementById("tol-test");
+    const tolSource = document.getElementById("tol-source");
+    const tolStatus = document.getElementById("tol-status");
+    const tolNewBtn = document.getElementById("tol-new");
+    let tolData = {templates: [], sources: [], standards: [], tests: []};
+    let tolCurrent = null;   // the template open in the editor, or {isNew: true, ...}
+    let tolRequest = 0;
+
+    function tolStatusText(text, isError) {
+        tolStatus.className = "ml-3 small " + (isError ? "text-danger" : "text-success");
+        tolStatus.textContent = text;
+    }
+
+    function loadTolerances() {
+        if (tolNewBtn) tolNewBtn.disabled = !(machine.value && qatype.value);
+        if (!loggedIn) {
+            emptyRow(tolBody, 7, "Please log in to see tolerance templates.");
+            return;
+        }
+        const params = new URLSearchParams();
+        if (site.value) params.set("site_id", site.value);
+        if (machine.value) params.set("machine_id", machine.value);
+        if (qatype.value) params.set("qatype_id", qatype.value);
+        const request = ++tolRequest;
+        fetch("/tolerances/?" + params.toString(), {credentials: "same-origin"})
+            .then(readJson)
+            .then(data => {
+                if (request !== tolRequest) return;
+                tolData = data;
+                renderTolList();
+                // Keep an open template open if it is still listed; close it otherwise.
+                if (tolCurrent && !tolCurrent.isNew) {
+                    const again = tolData.templates.find(t => t.id === tolCurrent.id);
+                    if (again) { tolCurrent = again; markTolRow(); } else { closeTolEditor(); }
+                } else if (tolCurrent && tolCurrent.isNew &&
+                           (String(tolCurrent.machine_id) !== machine.value || String(tolCurrent.qatype_id) !== qatype.value)) {
+                    closeTolEditor();  // the new template was for a different machine / QA type
+                }
+            })
+            .catch(err => { if (request === tolRequest) emptyRow(tolBody, 7, err.message); });
+    }
+
+    function renderTolList() {
+        tolBody.innerHTML = "";
+        tolData.templates.forEach(t => {
+            const row = tolBody.insertRow();
+            row.dataset.tolId = t.id;
+            const inUse = t.items.filter(i => i.enabled).length;
+            [t.test_label, t.name, t.site, t.machine, t.qatype, `${inUse} of ${t.items.length}`,
+             t.updated + (t.updated_by ? " by " + t.updated_by : "")].forEach(v => cell(row, v));
+        });
+        if (!tolData.templates.length) {
+            const hint = isSuper && machine.value && qatype.value ? " Click New template to add one." : "";
+            emptyRow(tolBody, 7, "No tolerance templates for " + selectionText() + "." + hint);
+        }
+        markTolRow();
+    }
+
+    function markTolRow() {
+        Array.from(tolBody.querySelectorAll("tr[data-tol-id]")).forEach(tr =>
+            tr.classList.toggle("qa-selected", !!tolCurrent && !tolCurrent.isNew && tr.dataset.tolId === String(tolCurrent.id)));
+    }
+
+    function numberInput(value, cls) {
+        const input = document.createElement("input");
+        input.type = "number";
+        input.step = "any";
+        input.className = "form-control form-control-sm " + (cls || "");
+        input.value = value === null || value === undefined ? "" : String(value);
+        return input;
+    }
+
+    function textInput(value, size) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "form-control form-control-sm";
+        input.value = value || "";
+        if (size) input.maxLength = size;
+        return input;
+    }
+
+    function checkInput(checked) {
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = !!checked;
+        return input;
+    }
+
+    function addTolRow(item) {
+        const row = tolItems.insertRow();
+        const fields = {
+            parameter: textInput(item.parameter, 100), unit: textInput(item.unit, 20),
+            baseline: numberInput(item.baseline), warn: numberInput(item.warn, "tol-warn"),
+            fail: numberInput(item.fail, "tol-fail"), enabled: checkInput(item.enabled), display: checkInput(item.display),
+        };
+        fields.unit.style.width = "5rem";
+        Object.entries(fields).forEach(([key, input]) => {
+            input.dataset.field = key;
+            input.disabled = !isSuper;
+            input.setAttribute("aria-label", key);
+            const td = row.insertCell();
+            if (input.type === "checkbox") td.className = "text-center";
+            td.appendChild(input);
+        });
+        row.classList.toggle("tol-off", !item.enabled);
+        fields.enabled.addEventListener("change", () => row.classList.toggle("tol-off", !fields.enabled.checked));
+        if (isSuper) {
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "btn btn-sm btn-link text-danger p-0";
+            remove.textContent = "Remove";
+            remove.addEventListener("click", () => row.remove());
+            row.insertCell().appendChild(remove);
+        }
+    }
+
+    function fillTolItems(items) {
+        tolItems.innerHTML = "";
+        items.forEach(addTolRow);
+    }
+
+    function collectTolItems() {
+        return Array.from(tolItems.rows).map(row => {
+            const get = name => row.querySelector(`[data-field="${name}"]`);
+            return {
+                parameter: get("parameter").value, unit: get("unit").value, baseline: get("baseline").value,
+                warn: get("warn").value, fail: get("fail").value,
+                enabled: get("enabled").checked, display: get("display").checked,
+            };
+        });
+    }
+
+    function openTolEditor(t) {
+        tolCurrent = t;
+        document.getElementById("tol-new-fields").style.display = "none";
+        document.getElementById("tol-editor-title").textContent = `${t.test_label}: ${t.name}`;
+        document.getElementById("tol-editor-scope").textContent =
+            `${t.site} / ${t.machine} / ${t.qatype}. Last changed ${t.updated}` + (t.updated_by ? ` by ${t.updated_by}` : "") + ".";
+        tolName.value = t.name;
+        tolDescription.value = t.description;
+        tolName.disabled = tolDescription.disabled = !isSuper;
+        fillTolItems(t.items);
+        const del = document.getElementById("tol-delete");
+        if (del) del.style.display = "";
+        tolStatus.textContent = "";
+        tolEditor.style.display = "";
+        markTolRow();
+    }
+
+    function closeTolEditor() {
+        tolCurrent = null;
+        tolEditor.style.display = "none";
+        markTolRow();
+    }
+
+    tolBody.addEventListener("click", e => {
+        const tr = e.target.closest("tr[data-tol-id]");
+        if (!tr) return;
+        const t = tolData.templates.find(x => String(x.id) === tr.dataset.tolId);
+        if (t) openTolEditor(t);
+    });
+    document.getElementById("tol-cancel").addEventListener("click", closeTolEditor);
+
+    if (isSuper) {
+        // New template: choose the test (only ones this machine / QA type doesn't have yet) and what to start from.
+        function fillTolSources() {
+            const test = tolData.tests.find(x => x.value === tolTest.value);
+            tolSource.innerHTML = "";
+            tolSource.add(new Option("Blank template", "blank"));
+            if (!test) return;
+            tolData.standards.filter(s => s.kind && s.kind === test.kind)
+                .forEach((s, i) => tolSource.add(new Option("Standard set: " + s.name, "std:" + tolData.standards.indexOf(s))));
+            tolData.sources.filter(s => s.test === test.value)
+                .forEach(s => tolSource.add(new Option(`Copy from ${s.machine} / ${s.qatype}: ${s.name}`, "tpl:" + s.id)));
+            if (tolSource.options.length > 1) tolSource.selectedIndex = 1;
+            applyTolSource();
+        }
+
+        function applyTolSource() {
+            const value = tolSource.value;
+            const test = tolData.tests.find(x => x.value === tolTest.value);
+            let items = [], name = test ? test.label : "", description = "";
+            if (value.startsWith("std:")) {
+                const s = tolData.standards[Number(value.slice(4))];
+                items = s.items; name = s.name; description = s.description;
+            } else if (value.startsWith("tpl:")) {
+                const s = tolData.sources.find(x => String(x.id) === value.slice(4));
+                items = s.items; name = s.name; description = `Copied from ${s.machine} / ${s.qatype}.`;
+            }
+            tolName.value = name;
+            tolDescription.value = description;
+            fillTolItems(items);
+        }
+
+        tolNewBtn.addEventListener("click", () => {
+            const used = new Set(tolData.templates
+                .filter(t => String(t.machine_id) === machine.value && String(t.qatype_id) === qatype.value)
+                .map(t => t.test));
+            const free = tolData.tests.filter(t => !used.has(t.value));
+            if (!free.length) {
+                alert("This machine and QA type already have a template for every test.");
+                return;
+            }
+            tolCurrent = {isNew: true, machine_id: machine.value, qatype_id: qatype.value};
+            tolTest.innerHTML = "";
+            free.forEach(t => tolTest.add(new Option(t.label, t.value)));
+            document.getElementById("tol-new-fields").style.display = "";
+            document.getElementById("tol-editor-title").textContent = "New tolerance template";
+            document.getElementById("tol-editor-scope").textContent = selectionText();
+            tolName.disabled = tolDescription.disabled = false;
+            document.getElementById("tol-delete").style.display = "none";
+            tolStatus.textContent = "";
+            fillTolSources();
+            tolEditor.style.display = "";
+            markTolRow();
+        });
+        tolTest.addEventListener("change", fillTolSources);
+        tolSource.addEventListener("change", applyTolSource);
+
+        document.getElementById("tol-add-row").addEventListener("click", () =>
+            addTolRow({parameter: "", unit: "", baseline: null, warn: null, fail: null, enabled: true, display: true}));
+
+        document.getElementById("tol-save").addEventListener("click", function() {
+            if (!tolCurrent) return;
+            const payload = {name: tolName.value, description: tolDescription.value, items: collectTolItems()};
+            if (tolCurrent.isNew) {
+                Object.assign(payload, {machine_id: tolCurrent.machine_id, qatype_id: tolCurrent.qatype_id, test: tolTest.value});
+            } else {
+                payload.id = tolCurrent.id;
+            }
+            this.disabled = true;
+            tolStatusText("Saving...", false);
+            fetch("/tolerances/save/", {
+                method: "POST", credentials: "same-origin", body: JSON.stringify(payload),
+                headers: {"X-CSRFToken": csrfToken(), "Content-Type": "application/json"},
+            })
+                .then(readJson)
+                .then(saved => {
+                    openTolEditor(saved);
+                    tolStatusText("Saved.", false);
+                    loadTolerances();
+                })
+                .catch(err => tolStatusText(err.message, true))
+                .finally(() => { this.disabled = false; });
+        });
+
+        document.getElementById("tol-delete").addEventListener("click", () => {
+            if (!tolCurrent || tolCurrent.isNew) return;
+            if (!confirm(`Delete the tolerance template "${tolCurrent.name}" for ${tolCurrent.machine} / ${tolCurrent.qatype}? This cannot be undone.`)) return;
+            const form = new FormData();
+            form.append("id", tolCurrent.id);
+            post("/tolerances/delete/", form)
+                .then(readJson)
+                .then(() => { closeTolEditor(); loadTolerances(); })
+                .catch(err => tolStatusText(err.message, true));
+        });
+    }
+
+    selectionChanged();
+});
+</script>
+
+{% endblock content %}
+
+<!-- Specific JS goes HERE -->
+{% block javascripts %}{% endblock javascripts %}

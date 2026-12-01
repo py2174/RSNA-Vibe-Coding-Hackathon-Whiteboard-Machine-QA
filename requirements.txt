@@ -1,0 +1,26 @@
+# Python 3.13. Install with:
+#   py -3.13 -m venv env313
+#   .\env313\Scripts\python.exe -m pip install -r requirements.txt
+#
+# Versions are pinned so the QA analysis gives the same results on every install.
+# Upgrade deliberately, then re-run Monthly QA on the sample images and compare.
+
+# Web app
+Django==5.2.19
+python-decouple==3.8
+whitenoise==6.12.0
+gunicorn==27.0.1
+
+
+# Excel uploads are converted to PDF by Microsoft Excel (Windows server with Excel only)
+pywin32==312; sys_platform == "win32"
+
+# Machine QA analysis and reports
+pylinac==3.50.0
+pypdf==7.2.0
+reportlab==5.1.2
+pydicom==2.4.5
+numpy==2.5.5
+scipy==1.18.1
+scikit-image==0.26.0
+matplotlib==3.11.2

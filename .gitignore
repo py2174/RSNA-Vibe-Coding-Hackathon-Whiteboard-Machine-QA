@@ -1,0 +1,36 @@
+# byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+
+# tests and coverage
+*.pytest_cache
+.coverage
+
+# database & logs
+*.db
+*.sqlite3
+db.sqlite3.bak-*
+*.log
+
+# venv
+env
+env313
+venv
+
+# other
+.DS_Store
+
+# javascript
+package-lock.json
+
+staticfiles/*
+!staticfiles/.gitkeep 
+.vscode/symbols.json
+
+# local secrets and tooling
+.env
+pip3.exe
+
+# generated machine QA reports (kept on disk, not in git)
+reports/*
+!reports/.gitkeep
