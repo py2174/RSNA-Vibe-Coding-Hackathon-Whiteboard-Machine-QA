@@ -1,10 +1,9 @@
 # Whiteboard Machine QA
 
-A whiteboard for machine QA reports: a Django web app for monthly linear accelerator QA in a radiation oncology
-physics group.
-It analyses the QA images of each machine with [pylinac](https://github.com/jrkerns/pylinac),
-grades the results against per-machine tolerance templates, and combines the month's results into
-one PDF report that a physicist finalizes and approves.
+A whiteboard for machine QA reports: a Django web app for linear accelerator/CT/MRI/HDR QA in a radiation oncology
+department. It analyses the QA images of each machine with [pylinac](https://github.com/jrkerns/pylinac),
+grades the results against per-machine tolerance templates, and combines the other QA results into one PDF report
+that a physicist finalizes and approves.
 
 ## Demo
 
